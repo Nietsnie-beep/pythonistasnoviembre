@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Rover Display</title>
+  <style>
+    body { background:#000; color:white; text-align:center; font-family:sans-serif; }
+
+    #scoreBoard { font-size:28px; margin-top:10px; }
+
+    #scene {
+      width:900px; height:900px; background:#111;
+      margin:10px auto; position:relative; overflow:hidden; border:2px solid #555;
+    }
+
+    #rover {
+      width:40px; height:40px; background:cyan; border-radius:50%;
+      position:absolute; top:450px; left:450px; transform-origin:center;
+    }
+
+    .asteroid-label {
+      position:absolute;
+      z-index:6;
+      width:140px;
+      color:white;
+      font-size:11px;
+      padding:4px;
+      background:rgba(0,0,0,0.6);
+      border-radius:6px;
+      text-align:center;
+      transform:translate(-55px, -45px);
+      pointer-events:none;
+      line-height:1.2;
+    }
+
+    .bullet {
+      width:6px; height:6px;
+      background:yellow; border-radius:50%;
+      position:absolute; z-index:10;
+    }
+
+    .asteroid {
+      width:30px; height:30px;
+      background:#aa0000; border-radius:50%;
+      position:absolute; box-shadow:0 0 12px red;
+      z-index:5;
+    }
+
+    .boom {
+      width:40px; height:40px;
+      background:orange;
+      position:absolute;
+      border-radius:50%;
+      animation: explode .35s ease-out forwards;
+      z-index:50;
+    }
+
+    @keyframes explode {
+      0% { transform:scale(1); opacity:1; }
+      100% { transform:scale(3); opacity:0; }
+    }
+  </style>
+</head>
+<body>
+
+<h1>Rover Asteroids 🚀</h1>
+<div id="scoreBoard">Puntuación: 0</div>
+
+<div id="scene"><div id="rover"></div></div>
+
+<script>
+let rover = document.getElementById("rover");
+let scene = document.getElementById("scene");
+let scoreBoard = document.getElementById("scoreBoard");
+
+let roverX = 450;
+let roverY = 450;
+
+let bullets = [];
+let asteroids = [];
+let score = 0;
+let nasaData = [];
+let myId = null;
+
+
+// ===================================================
+//   Cargar NASA
+// ===================================================
+fetch("/asteroids")
+  .then(r => r.json())
+  .then(data => {
+    nasaData = data.data.map(d => ({
+      name: d[0] || "N/A",
+      close_date: d[3] || "???",
+      distance: d[4] || "?",
+      speed: d[7] || "?"
+    }));
+  });
+
+
+// ===================================================
+//   WEBSOCKET
+// ===================================================
+let ws = new WebSocket("wss://" + location.host + "/ws");
+ws.onopen = () => ws.send("display");
+
+ws.onmessage = evt => {
+  const msg = JSON.parse(evt.data);
+
+  if (msg.type === "id") {
+    myId = msg.id;
+    console.log("ID display:", myId);
+    return;
+  }
+
+  if (msg.type === "move") {
+    roverX += msg.dx;
+    roverY += msg.dy;
+    rover.style.left = roverX + "px";
+    rover.style.top  = roverY + "px";
+  }
+
+  if (msg.type === "shoot") shoot();
+};
+
+
+// ===================================================
+//   DISPARAR
+// ===================================================
+function shoot() {
+  let el = document.createElement("div");
+  el.className = "bullet";
+
+  let x = roverX + 20;
+  let y = roverY + 20;
+
+  let vx = 6;
+  let vy = 0;
+
+  bullets.push({ el, x, y, vx, vy });
+  scene.appendChild(el);
+}
+
+
+// ===================================================
+//   CREAR ASTEROIDE
+// ===================================================
+function spawnAsteroid() {
+  let el = document.createElement("div");
+  el.className = "asteroid";
+
+  let info = nasaData.length > 0
+    ? nasaData[Math.floor(Math.random()*nasaData.length)]
+    : { name:"AST", distance:"?", speed:"?", close_date:"?" };
+
+  let label = document.createElement("div");
+  label.className = "asteroid-label";
+  label.innerHTML = `
+    <b>${info.name}</b><br>
+    Dist: ${info.distance} AU<br>
+    Vel: ${info.speed} km/s<br>
+    Fecha: ${info.close_date}
+  `;
+
+  let angle = Math.random() * Math.PI * 2;
+  let radius = 150 + Math.random() * 350;
+  let speed = 0.002 + Math.random() * 0.004;
+
+  asteroids.push({
+    el,
+    label,
+    angle,
+    radius,
+    speed,
+    info
+  });
+
+  scene.appendChild(el);
+  scene.appendChild(label);
+}
+
+
+// crear primeros 10
+for (let i = 0; i < 10; i++) spawnAsteroid();
+
+
+// ===================================================
+//   EXPLOSIÓN
+// ===================================================
+function boom(x, y) {
+  let b = document.createElement("div");
+  b.className = "boom";
+  b.style.left = (x - 20) + "px";
+  b.style.top  = (y - 20) + "px";
+  scene.appendChild(b);
+  setTimeout(() => b.remove(), 350);
+}
+
+
+// ===================================================
+//   LOOP
+// ===================================================
+function loop() {
+
+  // ===============================
+  // MOVER BALAS
+  // ===============================
+bullets.forEach((b, bi) => {
+
+  b.x += b.vx;
+  b.y += b.vy;  // ← ESTA ES LA PARTE QUE FALTABA
+
+  b.el.style.left = b.x + "px";
+  b.el.style.top  = b.y + "px";
+
+  // remover balas fuera del área
+  if (b.x < 0 || b.x > 900 || b.y < 0 || b.y > 900) {
+    b.el.remove();
+    bullets.splice(bi, 1);
+  }
+});
+
+  // ===============================
+  // MOVER ASTEROIDES + COLISIONES
+  // ===============================
+  asteroids.forEach((a, ai) => {
+
+    // mover órbita
+    a.angle += a.speed;
+
+    // calcular POSICIÓN del asteroide
+    let ax = 450 + Math.cos(a.angle) * a.radius;
+    let ay = 450 + Math.sin(a.angle) * a.radius;
+
+    // dibujar asteroide
+    a.el.style.left = ax + "px";
+    a.el.style.top  = ay + "px";
+
+    // dibujar etiqueta
+    a.label.style.left = ax + "px";
+    a.label.style.top  = (ay - 35) + "px";
+
+    // -------------------------------
+    // 🚨 COLISIÓN ROVER – ASTEROIDE
+    // -------------------------------
+    let distRover = Math.hypot(roverX - ax, roverY - ay);
+
+    if (distRover < 35) {
+
+      boom(roverX, roverY);
+
+      ws.send(JSON.stringify({
+        type: "death",
+        reason: "asteroid"
+      }));
+
+      rover.style.display = "none";
+
+      gameOver = true;
+      return; // salir solo de ESTE forEach
+    }
+
+    // -------------------------------
+    // 🔥 COLISIÓN BALA – ASTEROIDE
+    // -------------------------------
+    bullets.forEach((b, bi) => {
+
+      if (Math.hypot(b.x - ax, b.y - ay) < 25) {
+
+        boom(ax, ay);
+
+        a.el.remove();
+        a.label.remove();
+        b.el.remove();
+
+        asteroids.splice(ai, 1);
+        bullets.splice(bi, 1);
+
+        score++;
+        scoreBoard.innerText = "Puntuación: " + score;
+
+        spawnAsteroid();
+      }
+    });
+
+  });
+
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+
+</body>
+</html>

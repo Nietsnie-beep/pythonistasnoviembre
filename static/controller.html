@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Control Rover</title>
+
+  <meta name="viewport"
+        content="width=device-width, user-scalable=no, maximum-scale=1">
+
+  <style>
+    body {
+      background:#111; color:white; text-align:center;
+      font-family:sans-serif; padding:20px; margin:0;
+      touch-action:none;
+    }
+
+    button {
+      width:260px; height:70px; font-size:26px;
+      border:none; border-radius:14px; margin:15px;
+      background:#00aaff; color:white;
+    }
+
+    #recal { background:#ffaa00; }
+    #fire  { background:#ff4444; }
+  </style>
+  
+</head>
+<body>
+
+<h2>Control del Rover 🚀</h2>
+
+<div id="scoreBox" style="
+  margin-top:20px;
+  font-size:32px;
+  background:#222;
+  padding:10px;
+  border-radius:10px;
+  width:90%;
+  margin-left:auto;
+  margin-right:auto;
+">
+  Score: 0
+</div>
+
+<button id="activate">Activar Sensores 📱</button>
+<button id="recal">Recalibrar 0️⃣</button>
+<button id="fire">🔥 Disparar</button>
+
+<script>
+let ws = new WebSocket("wss://" + location.host + "/ws");
+ws.onopen = () => ws.send("new");
+
+// ================================
+// ESCUCHAR SCORE DEL DISPLAY
+// ================================
+ws.onmessage = evt => {
+  let msg = JSON.parse(evt.data);
+
+ if (msg.type === "id") {
+    myId = msg.id;
+    console.log("Soy jugador:", myId);
+  }
+
+   if (msg.type === "death") {
+  alert("💀 ¡Has muerto!\nMotivo: " + (msg.reason || "desconocido"));
+}
+};
+
+// function showDestroyed(info, score) {
+//   alert(
+//     "🔥 Asteroide destruido\n" +
+//     "Nombre: " + (info.des || info.name || "N/A") + "\n" +
+//     "Distancia: " + (info.dist || "N/A") + "\n" +
+//     "Fecha: " + (info.date || "N/A") + "\n" +
+//     "\nScore: " + score
+//   );
+// }
+
+
+
+// ================================
+// Calibración
+// ================================
+let betaZero  = 0;
+let gammaZero = 0;
+
+let lastBeta = 0;
+let lastGamma = 0;
+
+document.getElementById("activate").onclick = async () => {
+
+  // Permiso en iPhone
+  if (typeof DeviceOrientationEvent.requestPermission === "function") {
+    let p = await DeviceOrientationEvent.requestPermission();
+    if (p !== "granted") return alert("❌ Permiso denegado");
+  }
+
+  document.getElementById("activate").innerText = "Sensores ACTIVOS ✔";
+
+  window.addEventListener("deviceorientation", e => {
+
+    let beta  = e.beta  || 0;   // vertical
+    let gamma = e.gamma || 0;   // horizontal
+
+    lastBeta  = beta;
+    lastGamma = gamma;
+
+    // Corrección de cero
+    let corrBeta  = beta  - betaZero;   // arriba/abajo
+    let corrGamma = gamma - gammaZero;  // izq/der
+
+    // ⭐ Movimiento directo en XY (sin diagonales raras)
+   let dy = Math.sign(corrBeta) * Math.pow(Math.abs(corrBeta), 1.2) * 0.1;
+let dx = Math.sign(corrGamma) * Math.pow(Math.abs(corrGamma), 1.2) * 0.1;
+    dx = Math.max(-8, Math.min(8, dx));
+    dy = Math.max(-8, Math.min(8, dy));
+
+    ws.send(JSON.stringify({
+      type: "move",
+      dx,
+      dy
+    }));
+  });
+};
+
+// Recalibrar
+document.getElementById("recal").onclick = () => {
+  betaZero  = lastBeta;
+  gammaZero = lastGamma;
+  alert("Nuevo CERO establecido ✔");
+};
+
+// Disparo
+document.getElementById("fire").onclick =
+  () => ws.send(JSON.stringify({ type: "shoot" }));
+</script>
+
+</body>
+</html>
